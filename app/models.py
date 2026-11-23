@@ -58,6 +58,17 @@ class Lead(db.Model):
     viewing_completed = db.Column(db.Boolean, default=False)
     follow_up_sent = db.Column(db.Boolean, default=False)
 
+    # Post-viewing follow-up state (1-hour / 3-day check-ins).
+    # The *_sent flags are the idempotency guard: a stage is only ever
+    # dispatched once per lead, no matter how often the job runs.
+    follow_up_1h_sent = db.Column(db.Boolean, default=False)
+    follow_up_3d_sent = db.Column(db.Boolean, default=False)
+    follow_up_1h_attempts = db.Column(db.Integer, default=0)
+    follow_up_3d_attempts = db.Column(db.Integer, default=0)
+    follow_up_stage = db.Column(db.String(20), nullable=True)  # last stage sent
+    follow_up_last_sent_at = db.Column(db.DateTime, nullable=True)
+    follow_up_response = db.Column(db.String(255), nullable=True)  # lead's reply
+
     lead_score = db.Column(db.Float, nullable=True)
     conversation_summary = db.Column(db.Text, nullable=True)
 
@@ -95,6 +106,15 @@ class Lead(db.Model):
             "viewing_date": self.viewing_date.isoformat() if self.viewing_date else None,
             "viewing_completed": self.viewing_completed,
             "follow_up_sent": self.follow_up_sent,
+            "follow_up_1h_sent": bool(self.follow_up_1h_sent),
+            "follow_up_3d_sent": bool(self.follow_up_3d_sent),
+            "follow_up_stage": self.follow_up_stage,
+            "follow_up_last_sent_at": (
+                self.follow_up_last_sent_at.isoformat()
+                if self.follow_up_last_sent_at
+                else None
+            ),
+            "follow_up_response": self.follow_up_response,
             "lead_score": self.lead_score,
             "conversation_summary": self.conversation_summary,
             "created_at": self.created_at.isoformat(),

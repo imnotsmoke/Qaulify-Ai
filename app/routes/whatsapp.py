@@ -10,6 +10,7 @@ import logging
 
 from flask import Blueprint, request, jsonify, current_app
 
+from app.services.follow_up_service import record_follow_up_response
 from app.services.message_handler import process_incoming_message
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,17 @@ def handle_incoming():
                         from_number,
                         text_body,
                     )
+
+                    # A reply to a post-viewing follow-up (e.g. "Loved It")
+                    # is recorded on the lead so the 3-day check-in is skipped.
+                    try:
+                        record_follow_up_response(from_number, text_body)
+                    except Exception as e:
+                        logger.warning(
+                            "Could not record follow-up response from %s: %s",
+                            from_number,
+                            str(e),
+                        )
 
                     # Process through the AI conversation engine
                     try:
