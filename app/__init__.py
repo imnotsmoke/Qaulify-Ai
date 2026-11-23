@@ -28,13 +28,28 @@ def _init_logging(app: Flask) -> None:
 
 def _init_scheduler(app: Flask) -> BackgroundScheduler:
     """Initialise the APScheduler background scheduler."""
-    scheduler = BackgroundScheduler()
-    scheduler.start()
-    app.logger.info("APScheduler started")
+    scheduler = BackgroundScheduler(daemon=True)
+    # Jobs are only started outside tests / when explicitly enabled, so a
+    # test app (or a worker that should not schedule) never fires messages.
+    if app.config.get("SCHEDULER_ENABLED", True) and not app.config.get("TESTING"):
+        scheduler.start()
+        app.logger.info("APScheduler started")
+    else:
+        app.logger.info("APScheduler initialised but not started")
     return scheduler
 
 
-def create_app(config_name: str = "default") -> Flask:
+def _load_config(app: Flask, config_name) -> None:
+    """Load config from a name (str) or an explicit dict of overrides."""
+    if isinstance(config_name, dict):
+        app.config.from_object(config_by_name["default"])
+        app.config.update(config_name)
+    else:
+        cfg = config_by_name.get(config_name, config_by_name["default"])
+        app.config.from_object(cfg)
+
+
+def create_app(config_name="default") -> Flask:
     """
     Application factory.
 
@@ -49,9 +64,8 @@ def create_app(config_name: str = "default") -> Flask:
     """
     app = Flask(__name__)
 
-    # Load configuration
-    cfg = config_by_name.get(config_name, config_by_name["default"])
-    app.config.from_object(cfg)
+    # Load configuration (name or dict of overrides)
+    _load_config(app, config_name)
 
     # Logging
     _init_logging(app)
@@ -60,10 +74,17 @@ def create_app(config_name: str = "default") -> Flask:
     db.init_app(app)
     with app.app_context():
         db.create_all()
+        # Add columns introduced after the first deploy (no migration tool).
+        from app.db_schema import ensure_lead_columns
+
+        ensure_lead_columns()
     app.logger.info("Database tables created / verified")
 
-    # Scheduler
+    # Scheduler + recurring jobs
     app.scheduler = _init_scheduler(app)
+    from app.services.scheduler import schedule_jobs
+
+    schedule_jobs(app)
 
     # Register blueprints
     from app.routes.health import health_bp

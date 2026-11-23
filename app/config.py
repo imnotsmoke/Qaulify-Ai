@@ -42,6 +42,14 @@ class Config:
     )
     CALENDLY_PAT = os.getenv("CALENDLY_PAT", "")
 
+    # Scheduler (background follow-up jobs). Set to "false" on workers that
+    # must not send automated messages (e.g. extra gunicorn workers).
+    SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "true").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+
     # Agency info
     AGENCY_NAME = os.getenv("AGENCY_NAME", "QualifyAI Realty")
     AGENCY_LOGO_URL = os.getenv(
