@@ -6,14 +6,39 @@ Provides endpoints for real estate agents to:
 - Take over a conversation manually
 - Mark follow-ups as complete
 """
+import hmac
 import logging
 
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 from app.models import db, Lead, Conversation
 
 logger = logging.getLogger(__name__)
 
 agent_bp = Blueprint("agent", __name__, url_prefix="/api/agent")
+
+
+@agent_bp.before_request
+def _require_agent_token():
+    """
+    Require a shared bearer token on every /api/agent/* route.
+
+    Expects ``Authorization: Bearer <AGENT_API_TOKEN>``. Fails closed when
+    AGENT_API_TOKEN is not configured.
+    """
+    expected = current_app.config.get("AGENT_API_TOKEN", "")
+    if not expected:
+        logger.error("AGENT_API_TOKEN not configured — refusing agent API request")
+        return jsonify({"error": "Agent API not configured"}), 503
+
+    header = request.headers.get("Authorization", "")
+    parts = header.split(None, 1)
+    token = parts[1].strip() if len(parts) == 2 and parts[0].lower() == "bearer" else ""
+
+    if not token or not hmac.compare_digest(token, expected):
+        logger.warning("Rejected agent API request: missing or invalid token")
+        return jsonify({"error": "Unauthorized"}), 401
+
+    return None
 
 
 @agent_bp.route("/leads", methods=["GET"])

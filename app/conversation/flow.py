@@ -220,7 +220,9 @@ class ConversationFlow:
 
     def add_message(self, role: str, content: str) -> None:
         """Append a message to the conversation history."""
-        messages = self.conversation.messages or []
+        # Copy the list so SQLAlchemy sees a new value and persists the change
+        # (in-place mutation of a JSON column is not tracked).
+        messages = list(self.conversation.messages or [])
         messages.append({
             "role": role,
             "content": content,

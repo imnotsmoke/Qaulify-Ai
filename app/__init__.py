@@ -34,7 +34,7 @@ def _init_scheduler(app: Flask) -> BackgroundScheduler:
     return scheduler
 
 
-def create_app(config_name: str = "default") -> Flask:
+def create_app(config_name="default") -> Flask:
     """
     Application factory.
 
@@ -46,12 +46,19 @@ def create_app(config_name: str = "default") -> Flask:
     Or via environment::
 
         FLASK_ENV=production python run.py
+
+    ``config_name`` may also be a dict of config overrides (used by tests);
+    the base config is still loaded first, then the overrides applied.
     """
     app = Flask(__name__)
 
     # Load configuration
-    cfg = config_by_name.get(config_name, config_by_name["default"])
-    app.config.from_object(cfg)
+    if isinstance(config_name, dict):
+        app.config.from_object(config_by_name["default"])
+        app.config.update(config_name)
+    else:
+        cfg = config_by_name.get(config_name, config_by_name["default"])
+        app.config.from_object(cfg)
 
     # Logging
     _init_logging(app)

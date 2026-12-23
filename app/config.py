@@ -32,6 +32,11 @@ class Config:
     WHATSAPP_TOKEN = os.getenv("WHATSAPP_TOKEN", "")
     WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
     WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "")
+    # Meta App Secret — used to verify X-Hub-Signature-256 on inbound webhooks
+    WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "")
+
+    # Shared bearer token required by every /api/agent/* route
+    AGENT_API_TOKEN = os.getenv("AGENT_API_TOKEN", "")
 
     # Calendly
     CALENDLY_API_KEY = os.getenv("CALENDLY_API_KEY", "")
