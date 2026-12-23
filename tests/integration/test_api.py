@@ -1,6 +1,13 @@
+import hashlib
+import hmac
 import json
 import pytest
 from unittest.mock import patch, MagicMock
+
+
+def _sign(body: bytes, secret: str) -> str:
+    """Build Meta's X-Hub-Signature-256 header value for a raw body."""
+    return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 def test_health_check(client):
     response = client.get("/")
@@ -24,15 +31,17 @@ def test_whatsapp_verify_fail(client, app):
         assert response.status_code == 403
 
 @patch("app.routes.whatsapp.process_incoming_message")
-def test_whatsapp_webhook_post(mock_process, client):
+def test_whatsapp_webhook_post(mock_process, client, app):
     mock_process.return_value = True
-    
+    app.config["WHATSAPP_APP_SECRET"] = "test_app_secret"
+
     payload = {
         "object": "whatsapp_business_account",
         "entry": [{
             "changes": [{
                 "value": {
                     "messages": [{
+                        "id": "wamid.existing-test",
                         "from": "1234567890",
                         "type": "text",
                         "text": {"body": "I want to buy a house"}
@@ -41,8 +50,14 @@ def test_whatsapp_webhook_post(mock_process, client):
             }]
         }]
     }
-    
-    response = client.post("/webhook/whatsapp", json=payload)
+
+    body = json.dumps(payload).encode()
+    response = client.post(
+        "/webhook/whatsapp",
+        data=body,
+        content_type="application/json",
+        headers={"X-Hub-Signature-256": _sign(body, "test_app_secret")},
+    )
     assert response.status_code == 200
     mock_process.assert_called_once_with(from_number="1234567890", text_body="I want to buy a house")
 
@@ -62,6 +77,7 @@ def test_calendly_webhook(client, app, sample_lead):
     }
     
     # Verification will skip because CALENDLY_WEBHOOK_SECRET is empty in test
+    app.config["CALENDLY_WEBHOOK_SECRET"] = ""
     with app.app_context():
         from app.models import Lead, db
         lead = db.session.merge(sample_lead)

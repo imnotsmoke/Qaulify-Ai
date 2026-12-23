@@ -131,6 +131,22 @@ class Conversation(db.Model):
         return f"<Conversation {self.id} lead={self.lead_id} state={self.session_state}>"
 
 
+class ProcessedMessage(db.Model):
+    """Inbound WhatsApp message ids already handled.
+
+    Used to deduplicate Meta's webhook retries so a redelivered message
+    cannot create duplicate leads or trigger a second OpenAI call.
+    """
+
+    __tablename__ = "processed_messages"
+
+    message_id = db.Column(db.String(128), primary_key=True)
+    created_at = db.Column(db.DateTime, default=_utcnow)
+
+    def __repr__(self) -> str:
+        return f"<ProcessedMessage {self.message_id}>"
+
+
 class Property(db.Model):
     """A property listed by the agency."""
 

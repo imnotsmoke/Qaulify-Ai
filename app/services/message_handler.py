@@ -82,6 +82,15 @@ def process_incoming_message(
     # 2. Save incoming user message
     flow.add_message("user", text_body)
 
+    # If a human agent has taken over this conversation, record the message
+    # for them but do not let the bot reply.
+    if conversation.session_state == "agent_handover":
+        logger.info(
+            "Conversation %s is in agent_handover — skipping AI reply",
+            conversation.id,
+        )
+        return False
+
     # 3. Call OpenAI
     api_key = current_app.config.get("OPENAI_API_KEY", "")
     if not api_key:

@@ -6,15 +6,72 @@ Handles:
 - POST /webhook/whatsapp — incoming messages from WhatsApp users,
   routed through the AI conversation engine
 """
+import hashlib
+import hmac
 import logging
 
 from flask import Blueprint, request, jsonify, current_app
+from sqlalchemy.exc import IntegrityError
 
+from app.models import db, ProcessedMessage
 from app.services.message_handler import process_incoming_message
 
 logger = logging.getLogger(__name__)
 
 whatsapp_bp = Blueprint("whatsapp", __name__, url_prefix="/webhook")
+
+
+# ---------------------------------------------------------------------------
+# Security helpers
+# ---------------------------------------------------------------------------
+
+def _verify_signature(raw_body: bytes) -> bool:
+    """
+    Verify Meta's ``X-Hub-Signature-256`` header against the raw request body.
+
+    Fails closed: if ``WHATSAPP_APP_SECRET`` is not configured, or the header
+    is missing / malformed / does not match, the payload is rejected.
+    """
+    secret = current_app.config.get("WHATSAPP_APP_SECRET", "")
+    if not secret:
+        logger.error(
+            "WHATSAPP_APP_SECRET not configured — rejecting inbound webhook payload"
+        )
+        return False
+
+    signature = request.headers.get("X-Hub-Signature-256", "")
+    if not signature.startswith("sha256="):
+        return False
+
+    expected = hmac.new(
+        secret.encode("utf-8"), raw_body, hashlib.sha256
+    ).hexdigest()
+    provided = signature[len("sha256="):].strip()
+    return hmac.compare_digest(expected, provided)
+
+
+def _claim_message_id(message_id: str) -> bool:
+    """
+    Record a WhatsApp message id as handled.
+
+    Returns True the first time an id is seen (caller should process it) and
+    False if it was already handled (Meta retry — caller should skip it).
+    """
+    if not message_id:
+        # No id in the payload — nothing to dedupe on, process it.
+        return True
+
+    if db.session.get(ProcessedMessage, message_id) is not None:
+        return False
+
+    try:
+        db.session.add(ProcessedMessage(message_id=message_id))
+        db.session.commit()
+    except IntegrityError:
+        # Another worker claimed the same id concurrently.
+        db.session.rollback()
+        return False
+    return True
 
 
 @whatsapp_bp.route("/whatsapp", methods=["GET"])
@@ -55,6 +112,12 @@ def handle_incoming():
     For each text message found, it looks up or creates a Lead,
     runs the AI conversation flow, and sends a reply.
     """
+    # Verify the payload was signed by Meta before touching it.
+    raw_body = request.get_data(cache=True)
+    if not _verify_signature(raw_body):
+        logger.warning("Rejected WhatsApp webhook: missing or invalid X-Hub-Signature-256")
+        return jsonify({"error": "Invalid signature"}), 403
+
     data = request.get_json(silent=True)
     if not data:
         logger.warning("Received empty or non-JSON payload")
@@ -94,6 +157,12 @@ def handle_incoming():
 
                     if not from_number or not text_body:
                         logger.warning("Missing from_number or text_body in message")
+                        continue
+
+                    # Deduplicate Meta's retries on the WhatsApp message id.
+                    msg_id = msg.get("id", "")
+                    if not _claim_message_id(msg_id):
+                        logger.info("Duplicate message id %s — skipping", msg_id)
                         continue
 
                     logger.info(
